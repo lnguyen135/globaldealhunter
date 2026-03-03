@@ -19,7 +19,8 @@ app.use('/api/*', corsMiddleware)
 
 // Static files
 app.use('/static/*', serveStatic({ root: './public' }))
-app.use('/favicon.ico', serveStatic({ path: './public/favicon.ico' }))
+app.use('/favicon.ico', serveStatic({ path: './public/favicon.svg' }))
+app.use('/favicon.svg', serveStatic({ path: './public/favicon.svg' }))
 
 // API Routes
 app.route('/api/auth', authRoutes)
@@ -76,7 +77,7 @@ const htmlApp = (title = 'GlobalDealHunter - Compare Travel Deals') => `<!DOCTYP
   <meta property="og:description" content="Find the best travel deals. Compare prices from 100+ providers instantly.">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css">
