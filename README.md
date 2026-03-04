@@ -9,9 +9,16 @@ Compare flights, hotels, resorts, cruises, vacation packages and car rentals fro
 ![Hono](https://img.shields.io/badge/Hono-4.x-red)
 
 ## 🌐 Live URLs
-- **Production:** https://globaldealhu-nter.pages.dev
-- **API Health:** https://globaldealhu-nter.pages.dev/api/health
-- **Sitemap:** https://globaldealhu-nter.pages.dev/sitemap.xml
+- **Production:** https://globaldeal-hunter.pages.dev
+- **API Health:** https://globaldeal-hunter.pages.dev/api/health
+- **Sitemap:** https://globaldeal-hunter.pages.dev/sitemap.xml
+- **Robots:** https://globaldeal-hunter.pages.dev/robots.txt
+- **CF Dashboard:** https://dash.cloudflare.com/05ec62c00b1a271e2caefd03785128f2/pages/view/globaldeal-hunter
+
+### 🚀 Deployment Status: ✅ LIVE on Cloudflare Pages
+- **Database:** Cloudflare D1 `gdh-production` — bound & 10 tables migrated
+- **Edge Network:** Global (Cloudflare)
+- **Last Deployed:** 2026-03-04
 
 ---
 
