@@ -43,7 +43,7 @@ app.get('/api/health', (c) => {
 
 // Sitemap
 app.get('/sitemap.xml', (c) => {
-  const baseUrl = c.env.APP_URL || 'https://globaldeal hunter.pages.dev'
+  const baseUrl = c.env.APP_URL || 'https://globaldeal-hunter.pages.dev'
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>${baseUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
@@ -60,7 +60,7 @@ app.get('/sitemap.xml', (c) => {
 
 // robots.txt
 app.get('/robots.txt', (c) => {
-  const baseUrl = c.env.APP_URL || 'https://globaldeal hunter.pages.dev'
+  const baseUrl = c.env.APP_URL || 'https://globaldeal-hunter.pages.dev'
   return c.text(`User-agent: *\nAllow: /\nSitemap: ${baseUrl}/sitemap.xml\n`)
 })
 

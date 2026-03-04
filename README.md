@@ -8,6 +8,11 @@ Compare flights, hotels, resorts, cruises, vacation packages and car rentals fro
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue)
 ![Hono](https://img.shields.io/badge/Hono-4.x-red)
 
+## 🌐 Live URLs
+- **Production:** https://globaldealhu-nter.pages.dev
+- **API Health:** https://globaldealhu-nter.pages.dev/api/health
+- **Sitemap:** https://globaldealhu-nter.pages.dev/sitemap.xml
+
 ---
 
 ## 🌟 Features
