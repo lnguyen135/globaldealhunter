@@ -41,9 +41,10 @@ interface RouteRow {
 
 const BASE_URL = 'https://api.aviationstack.com/v1'
 const MAX_PER_PAGE = 100            // AviationStack max page size
-const REQUEST_DELAY_MS = 1_200      // ~50 req/min safety margin (free plan: 100/mo)
-const MAX_RETRIES = 3
+const REQUEST_DELAY_MS = 300        // stay well within rate limits (free=500 req/mo, paid=higher)
+const MAX_RETRIES = 2
 const DEAL_EXPIRY_HOURS = 6         // deals older than this are stale
+const MAX_ROUTES_PER_RUN = 5        // CF Workers have 30s CPU limit; process 5 routes per cron tick
 
 // ─── AviationStack Fetch (with retry + rate-limit guard) ──────────────────────
 
@@ -51,14 +52,15 @@ async function fetchFlights(
   apiKey: string,
   origin: string,
   destination: string,
-  date: string,
+  _date: string,   // kept for signature compat; free plan doesn't support flight_date filter
   offset = 0,
 ): Promise<AviationStackResponse> {
   const url = new URL(`${BASE_URL}/flights`)
   url.searchParams.set('access_key', apiKey)
   url.searchParams.set('dep_iata', origin)
   url.searchParams.set('arr_iata', destination)
-  url.searchParams.set('flight_date', date)
+  // NOTE: flight_date is a paid-plan feature — omitted for free tier.
+  // The cron will ingest today's live/scheduled flights regardless.
   url.searchParams.set('limit', String(MAX_PER_PAGE))
   url.searchParams.set('offset', String(offset))
 
@@ -67,8 +69,7 @@ async function fetchFlights(
     try {
       const res = await fetch(url.toString(), {
         headers: { 'User-Agent': 'GlobalDealHunter/1.0' },
-        cf: { cacheTtl: 0 },      // bypass CF cache for ingestion
-      } as RequestInit)
+      })
 
       if (res.status === 429) {
         // Rate limited – back off exponentially
@@ -160,6 +161,32 @@ async function batchUpsertFlights(
   let upserted = 0
   let skipped  = 0
 
+  // Insert missing airlines first (upsert-safe)
+  const uniqueAirlines = [...new Set(flights.map(f => f.airline_iata).filter(Boolean))]
+  const airlineStmts = uniqueAirlines.map(iata => {
+    const name = flights.find(f => f.airline_iata === iata)?.airline_name || iata
+    return db.prepare(`
+      INSERT OR IGNORE INTO airlines (iata_code, airline_name) VALUES (?, ?)
+    `).bind(iata, name)
+  })
+  if (airlineStmts.length > 0) {
+    try { await db.batch(airlineStmts) } catch (e) { /* ignore */ }
+  }
+
+  // Insert missing airports (origin + destination)
+  const uniqueAirports = [...new Set([
+    ...flights.map(f => f.origin_iata),
+    ...flights.map(f => f.destination_iata),
+  ].filter(Boolean))]
+  const airportStmts = uniqueAirports.map(iata =>
+    db.prepare(`
+      INSERT OR IGNORE INTO airports (iata_code, name, city, country) VALUES (?, ?, ?, ?)
+    `).bind(iata, iata, iata, 'Unknown')
+  )
+  if (airportStmts.length > 0) {
+    try { await db.batch(airportStmts) } catch (e) { /* ignore */ }
+  }
+
   // D1 supports up to ~100 statements per batch; chunk to be safe
   const CHUNK = 50
   for (let i = 0; i < flights.length; i += CHUNK) {
@@ -194,7 +221,15 @@ async function batchUpsertFlights(
       upserted += chunk.length
     } catch (err: any) {
       console.error('[D1] Batch upsert error:', err.message)
-      skipped += chunk.length
+      // Try inserting one by one to salvage what we can
+      for (const stmt of stmts) {
+        try {
+          await stmt.run()
+          upserted++
+        } catch {
+          skipped++
+        }
+      }
     }
   }
   return { upserted, skipped }
@@ -313,7 +348,7 @@ function sleep(ms: number): Promise<void> {
 
 // ─── Main scheduled handler ───────────────────────────────────────────────────
 
-export async function runIngestion(env: IngestionEnv, runType: 'scheduled' | 'manual' = 'scheduled'): Promise<{
+export async function runIngestion(env: IngestionEnv, runType: 'scheduled' | 'manual' = 'scheduled', maxRoutes?: number): Promise<{
   run_id: string
   status: string
   flights_upserted: number
@@ -332,6 +367,7 @@ export async function runIngestion(env: IngestionEnv, runType: 'scheduled' | 'ma
   let apiCalls        = 0
   let apiErrors       = 0
   let r2Key: string | null = null
+  let firstError: string | null = null
   const allRaw: Record<string, AviationStackResponse> = {}
 
   // Log run start
@@ -342,7 +378,10 @@ export async function runIngestion(env: IngestionEnv, runType: 'scheduled' | 'ma
 
   console.log(`[Ingestion] Run ${runId} started (${POPULAR_ROUTES.length} routes, date=${today})`)
 
-  for (const route of POPULAR_ROUTES) {
+  // Limit routes per run to stay within CF Worker CPU limits
+  const routesToProcess = POPULAR_ROUTES.slice(0, maxRoutes ?? MAX_ROUTES_PER_RUN)
+
+  for (const route of routesToProcess) {
     const { origin, destination } = route
     try {
       await sleep(REQUEST_DELAY_MS)   // rate-limit guard between requests
@@ -375,6 +414,7 @@ export async function runIngestion(env: IngestionEnv, runType: 'scheduled' | 'ma
       console.log(`[Ingestion] ${origin}→${destination}: ${unique.length} flights (upserted=${upserted}, skipped=${skipped})`)
     } catch (err: any) {
       apiErrors++
+      if (!firstError) firstError = `${origin}→${destination}: ${err.message}`
       console.error(`[Ingestion] Error on ${origin}→${destination}: ${err.message}`)
     }
   }
@@ -403,12 +443,13 @@ export async function runIngestion(env: IngestionEnv, runType: 'scheduled' | 'ma
       api_calls_made   = ?,
       api_errors       = ?,
       r2_key           = ?,
+      error_message    = ?,
       finished_at      = ?,
       duration_ms      = ?
     WHERE id = ?
   `).bind(
-    finalStatus, POPULAR_ROUTES.length, flightsUpserted, flightsSkipped,
-    apiCalls, apiErrors, r2Key, new Date().toISOString(), durationMs, runId,
+    finalStatus, routesToProcess.length, flightsUpserted, flightsSkipped,
+    apiCalls, apiErrors, r2Key, firstError, new Date().toISOString(), durationMs, runId,
   ).run()
 
   console.log(`[Ingestion] Run ${runId} ${finalStatus} in ${durationMs}ms | flights=${flightsUpserted} errors=${apiErrors}`)

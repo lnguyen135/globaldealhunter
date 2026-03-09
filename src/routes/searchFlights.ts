@@ -323,9 +323,12 @@ searchFlightsRouter.post('/ingest', async (c) => {
   }
 
   try {
+    const body = await c.req.json().catch(() => ({}))
+    const maxRoutes = body.maxRoutes ? parseInt(body.maxRoutes) : 3  // default 3 routes per manual call
     const result = await runIngestion(
       { DB: c.env.DB, R2: (c.env as any).R2, AVIATIONSTACK_API_KEY: (c.env as any).AVIATIONSTACK_API_KEY },
       'manual',
+      maxRoutes,
     )
     return c.json({ success: true, data: result })
   } catch (err: any) {
@@ -366,7 +369,8 @@ searchFlightsRouter.get('/ingestion-runs', async (c) => {
     const rows = await c.env.DB
       .prepare(`
         SELECT id, run_type, status, routes_fetched, flights_upserted,
-               api_calls_made, api_errors, r2_key, started_at, finished_at, duration_ms
+               api_calls_made, api_errors, r2_key, error_message,
+               started_at, finished_at, duration_ms
         FROM ingestion_runs
         ORDER BY started_at DESC
         LIMIT 20
