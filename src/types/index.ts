@@ -306,7 +306,12 @@ export interface JWTPayload {
 
 export type Bindings = {
   DB: D1Database
+  R2: R2Bucket
   JWT_SECRET: string
+  // ── AviationStack ──────────────────────────────────────
+  AVIATIONSTACK_API_KEY: string
+  AVIATIONSTACK_BASE_URL: string
+  // ── Other travel APIs ─────────────────────────────────
   AMADEUS_API_KEY: string
   AMADEUS_API_SECRET: string
   AMADEUS_BASE_URL: string

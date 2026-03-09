@@ -9,6 +9,8 @@ import searchRoutes from './routes/search'
 import userRoutes from './routes/user'
 import adminRoutes from './routes/admin'
 import bookingRoutes from './routes/bookings'
+import searchFlightsRouter from './routes/searchFlights'
+import { runIngestion } from './lib/ingestion'
 
 const app = new Hono<AppEnv>()
 
@@ -30,6 +32,7 @@ app.route('/api/search', searchRoutes)
 app.route('/api/user', userRoutes)
 app.route('/api/admin', adminRoutes)
 app.route('/api/bookings', bookingRoutes)
+app.route('/api/search-flights', searchFlightsRouter)
 
 // Health check
 app.get('/api/health', (c) => {
@@ -129,4 +132,28 @@ app.onError((err, c) => {
   return c.html(htmlApp(), 500)
 })
 
-export default app
+// ─────────────────────────────────────────────────────────────────────────────
+// Cloudflare scheduled handler (Cron Trigger)
+// Wrangler cron: "0,30 * * * *"  (every 30 minutes)
+// ─────────────────────────────────────────────────────────────────────────────
+export default {
+  fetch: app.fetch,
+
+  async scheduled(event: ScheduledEvent, env: AppEnv['Bindings'], ctx: ExecutionContext) {
+    console.log(`[Cron] Triggered at ${new Date(event.scheduledTime).toISOString()} (cron: ${event.cron})`)
+    ctx.waitUntil(
+      runIngestion(
+        {
+          DB:  env.DB,
+          R2:  (env as any).R2,
+          AVIATIONSTACK_API_KEY: (env as any).AVIATIONSTACK_API_KEY,
+        },
+        'scheduled',
+      ).then(result => {
+        console.log('[Cron] Ingestion complete:', JSON.stringify(result))
+      }).catch(err => {
+        console.error('[Cron] Ingestion failed:', err)
+      })
+    )
+  },
+}
